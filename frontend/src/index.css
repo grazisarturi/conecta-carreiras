@@ -1,0 +1,33 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #172e36;
+  background: #f0f5f5;
+  line-height: 1.55;
+
+  --cor-principal: #07585b;
+  --cor-principal-hover: #064649;
+  --cor-texto-secundario: #465e66;
+  --cor-borda: #ccdadd;
+  --cor-superficie: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid #137b80;
+  outline-offset: 3px;
+}

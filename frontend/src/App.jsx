@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useState } from 'react'
+import PerfilEstudante from './PerfilEstudante.jsx'
+import './App.css'
+
+const API_URL = 'http://localhost:3001'
+
+export default function App() {
+  const [vagas, setVagas] = useState([])
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [retornoCadastro, setRetornoCadastro] = useState('')
+  const [sessao, setSessao] = useState(null)
+  const [entrando, setEntrando] = useState(false)
+  const [erroLogin, setErroLogin] = useState('')
+
+  const aoPerderSessao = useCallback(() => {
+    setSessao(null)
+    setErroLogin('Sua sessão terminou. Entre novamente para acessar seu perfil.')
+  }, [])
+  useEffect(() => {
+    async function carregarVagas() {
+      try {
+        const resposta = await fetch(`${API_URL}/vagas`)
+
+        if (!resposta.ok) {
+          throw new Error(`A API retornou o status ${resposta.status}`)
+        }
+
+        setVagas(await resposta.json())
+      } catch (erro) {
+        console.error(erro)
+        setErro('Não foi possível carregar as vagas.')
+      } finally {
+        setCarregando(false)
+      }
+    }
+
+    carregarVagas()
+  }, [])
+
+  async function entrar(event) {
+    event.preventDefault()
+
+    const formulario = event.currentTarget
+    const dados = Object.fromEntries(new FormData(formulario))
+
+    setEntrando(true)
+    setErroLogin('')
+    setRetornoCadastro('')
+
+    try {
+      const resposta = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dados),
+      })
+
+      const resultado = await resposta.json()
+
+      if (!resposta.ok) {
+        setErroLogin(resultado.mensagem || 'Não foi possível entrar.')
+        return
+      }
+
+      formulario.reset()
+      setSessao(resultado)
+    } catch {
+      setErroLogin('Não foi possível entrar. Confira se a API está rodando.')
+    } finally {
+      setEntrando(false)
+    }
+  }
+
+  function sair() {
+    setSessao(null)
+    setErroLogin('')
+    setRetornoCadastro('')
+  }
+
+  async function cadastrarVaga(event) {
+    event.preventDefault()
+
+    if (sessao?.usuario.papel !== 'divulgador') return
+
+    const formulario = event.currentTarget
+    const dados = Object.fromEntries(new FormData(formulario))
+
+    setSalvando(true)
+    setRetornoCadastro('')
+
+    try {
+      const resposta = await fetch(`${API_URL}/vagas`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessao.token}`,
+        },
+        body: JSON.stringify(dados),
+      })
+
+      if (resposta.status === 401) {
+        setSessao(null)
+        setErroLogin('Sua sessão terminou. Entre novamente para publicar.')
+        return
+      }
+
+      const resultado = await resposta.json()
+
+      if (!resposta.ok) {
+        setRetornoCadastro(resultado.mensagem || 'Não foi possível cadastrar a vaga.')
+        return
+      }
+
+      setVagas((atuais) => [resultado, ...atuais])
+      formulario.reset()
+      setRetornoCadastro('Vaga cadastrada com sucesso!')
+    } catch (erro) {
+      console.error(erro)
+      setRetornoCadastro(
+        'Não foi possível cadastrar a vaga. Confira se a API está rodando.',
+      )
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <main>
+      <h1>ConectaCarreiras</h1>
+
+      <section>
+        <h2>Conta</h2>
+
+        {sessao?.usuario.papel === 'estudante' && (
+          <PerfilEstudante
+            key={sessao.usuario.id}
+            apiUrl={API_URL}
+            token={sessao.token}
+            aoPerderSessao={aoPerderSessao}
+          />
+        )}
+
+        {sessao ? (
+          <>
+            <p>
+              Olá, {sessao.usuario.nome}! Sua conta é de {sessao.usuario.papel}.
+            </p>
+            <button type="button" disabled={salvando} onClick={sair}>
+              Sair
+            </button>
+          </>
+        ) : (
+          <form onSubmit={entrar}>
+            <p>
+              <label>
+                E-mail
+                <input name="email" type="email" autoComplete="username" required />
+              </label>
+            </p>
+
+            <p>
+              <label>
+                Senha
+                <input
+                  name="senha"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
+            </p>
+
+            <button type="submit" disabled={entrando}>
+              {entrando ? 'Entrando...' : 'Entrar'}
+            </button>
+
+            {erroLogin && <p role="alert">{erroLogin}</p>}
+          </form>
+        )}
+      </section>
+
+      {sessao?.usuario.papel === 'divulgador' && (
+        <section>
+          <h2>Publicar vaga</h2>
+
+          <form onSubmit={cadastrarVaga}>
+            <p>
+              <label>
+                Título da vaga
+                <input name="titulo" required />
+              </label>
+            </p>
+
+            <p>
+              <label>
+                Tipo
+                <select name="tipo" defaultValue="" required>
+                  <option value="" disabled>Selecione o tipo</option>
+                  <option>Estágio</option>
+                  <option>Emprego</option>
+                  <option>Projeto acadêmico</option>
+                </select>
+              </label>
+            </p>
+
+            <p>
+              <label>
+                Modalidade
+                <select name="modalidade" defaultValue="" required>
+                  <option value="" disabled>Selecione a modalidade</option>
+                  <option>Presencial</option>
+                  <option>Remoto</option>
+                  <option>Híbrido</option>
+                </select>
+              </label>
+            </p>
+
+            <p>
+              <label>
+                Descrição
+                <textarea name="descricao" rows={4} required />
+              </label>
+            </p>
+
+            <button type="submit" disabled={salvando || carregando}>
+              {salvando ? 'Publicando...' : 'Publicar vaga'}
+            </button>
+
+            <p role="status">{retornoCadastro}</p>
+          </form>
+        </section>
+      )}
+
+      <h2>Oportunidades disponíveis</h2>
+
+      {carregando && <p>Carregando vagas...</p>}
+      {erro && <p role="alert">{erro}</p>}
+      {!carregando && !erro && vagas.length === 0 && (
+        <p>Nenhuma vaga disponível no momento.</p>
+      )}
+
+      <div className="grade-vagas">
+        {vagas.map((vaga) => (
+          <article className="card-vaga" key={vaga.id}>
+            <h3>{vaga.titulo}</h3>
+            <p className="vaga-meta">{vaga.tipo} · {vaga.modalidade}</p>
+            <p>{vaga.descricao}</p>
+          </article>
+        ))}
+      </div>
+    </main>
+  )
+}
