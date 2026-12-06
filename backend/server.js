@@ -5,6 +5,8 @@ const { DatabaseSync } = require('node:sqlite')
 const { randomBytes, scrypt, timingSafeEqual } = require('node:crypto')
 const { promisify } = require('node:util')
 
+const { recomendarVagas } = require('./recomendacoes')
+
 const gerarHash = promisify(scrypt)
 
 const app = express()
@@ -445,6 +447,27 @@ app.patch('/candidaturas/:id/status', exigirDivulgador, (req, res) => {
   }
 
   return res.json({ id, status })
+})
+
+app.get('/recomendacoes', exigirEstudante, async (req, res) => {
+  try {
+    const perfil = buscarPerfil.get(req.usuario.id)
+
+    const vagasJaCandidatadas = new Set(
+      listarCandidaturas.all(req.usuario.id).map((item) => item.vaga_id),
+    )
+
+    // O null desativa os filtros de tipo e modalidade dessa consulta.
+    const vagas = listarVagas.all(null, null, null, null)
+      .filter((vaga) => !vagasJaCandidatadas.has(vaga.id))
+
+    return res.json(await recomendarVagas(perfil, vagas))
+  } catch (erro) {
+    console.error('Erro ao gerar recomendações:', erro)
+    return res.status(503).json({
+      mensagem: 'As recomendações estão indisponíveis no momento.',
+    })
+  }
 })
 
 app.listen(port, () => {

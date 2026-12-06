@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import PerfilEstudante from './PerfilEstudante.jsx'
 import CandidaturasRecebidas from './CandidaturasRecebidas.jsx'
+import VagasRecomendadas from './VagasRecomendadas.jsx'
 import './App.css'
 
 const API_URL = 'http://localhost:3001'
@@ -381,6 +382,16 @@ export default function App() {
           apiUrl={API_URL}
           token={sessao.token}
           aoPerderSessao={aoPerderSessao}
+        />
+      )}
+
+      {tokenEstudante && (
+        <VagasRecomendadas
+          key={tokenEstudante}
+          apiUrl={API_URL}
+          token={tokenEstudante}
+          aoPerderSessao={aoPerderSessao}
+          versaoCandidaturas={versaoCandidaturas}
         />
       )}
 
