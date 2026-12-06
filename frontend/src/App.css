@@ -157,6 +157,14 @@ main [role="status"]:empty {
   font-weight: 600;
 }
 
+.filtros-vagas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  max-width: 38rem;
+  margin-bottom: 1rem;
+}
+
 @media (max-width: 36rem) {
   main {
     padding-top: 1rem;

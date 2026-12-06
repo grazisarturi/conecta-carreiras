@@ -42,6 +42,8 @@ db.exec(`
 const listarVagas = db.prepare(`
   SELECT id, titulo, tipo, modalidade, descricao
   FROM vagas
+  WHERE (? IS NULL OR tipo = ?)
+    AND (? IS NULL OR modalidade = ?)
   ORDER BY id DESC
 `)
 
@@ -119,8 +121,27 @@ const exigirEstudante = exigirPapel(
   'Somente estudantes podem acessar o perfil de estudante.',
 )
 
-app.get('/vagas', (_req, res) => {
-  res.json(listarVagas.all())
+app.get('/vagas', (req, res) => {
+  const { tipo, modalidade } = req.query
+
+  if (
+    (tipo !== undefined && !tipos.includes(tipo)) ||
+    (modalidade !== undefined && !modalidades.includes(modalidade))
+  ) {
+    return res.status(400).json({
+      mensagem: 'Selecione um tipo e uma modalidade válidos.',
+    })
+  }
+
+  const tipoSelecionado = tipo ?? null
+  const modalidadeSelecionada = modalidade ?? null
+
+  return res.json(listarVagas.all(
+    tipoSelecionado,
+    tipoSelecionado,
+    modalidadeSelecionada,
+    modalidadeSelecionada,
+  ))
 })
 
 app.post('/vagas', exigirDivulgador, (req, res) => {

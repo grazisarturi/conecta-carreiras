@@ -14,30 +14,55 @@ export default function App() {
   const [entrando, setEntrando] = useState(false)
   const [erroLogin, setErroLogin] = useState('')
 
+  const [tipoFiltro, setTipoFiltro] = useState('')
+  const [modalidadeFiltro, setModalidadeFiltro] = useState('')
+  const [versaoVagas, setVersaoVagas] = useState(0)
+
   const aoPerderSessao = useCallback(() => {
     setSessao(null)
     setErroLogin('Sua sessão terminou. Entre novamente para acessar seu perfil.')
   }, [])
-  useEffect(() => {
-    async function carregarVagas() {
-      try {
-        const resposta = await fetch(`${API_URL}/vagas`)
+    useEffect(() => {
+      const controle = new AbortController()
 
-        if (!resposta.ok) {
-          throw new Error(`A API retornou o status ${resposta.status}`)
+      async function carregarVagas() {
+        const parametros = new URLSearchParams()
+
+        if (tipoFiltro) parametros.set('tipo', tipoFiltro)
+        if (modalidadeFiltro) parametros.set('modalidade', modalidadeFiltro)
+
+        setCarregando(true)
+        setErro('')
+        setVagas([])
+
+        try {
+          const resposta = await fetch(`${API_URL}/vagas?${parametros}`, {
+            signal: controle.signal,
+          })
+
+          if (!resposta.ok) {
+            throw new Error(`A API retornou ${resposta.status}`)
+          }
+
+          const dados = await resposta.json()
+
+          if (!controle.signal.aborted) {
+            setVagas(dados)
+          }
+        } catch {
+          if (!controle.signal.aborted) {
+            setErro('Não foi possível carregar as vagas.')
+          }
+        } finally {
+          if (!controle.signal.aborted) {
+            setCarregando(false)
+          }
         }
-
-        setVagas(await resposta.json())
-      } catch (erro) {
-        console.error(erro)
-        setErro('Não foi possível carregar as vagas.')
-      } finally {
-        setCarregando(false)
       }
-    }
 
-    carregarVagas()
-  }, [])
+      carregarVagas()
+      return () => controle.abort()
+      }, [tipoFiltro, modalidadeFiltro, versaoVagas])
 
   async function entrar(event) {
     event.preventDefault()
@@ -112,7 +137,7 @@ export default function App() {
         return
       }
 
-      setVagas((atuais) => [resultado, ...atuais])
+      setVersaoVagas((atual) => atual + 1)
       formulario.reset()
       setRetornoCadastro('Vaga cadastrada com sucesso!')
     } catch (erro) {
@@ -234,10 +259,42 @@ export default function App() {
 
       <h2>Oportunidades disponíveis</h2>
 
+      <div className="filtros-vagas">
+        <label>
+          Tipo de oportunidade
+          <select
+            value={tipoFiltro}
+            onChange={(event) => setTipoFiltro(event.target.value)}
+          >
+            <option value="">Todos os tipos</option>
+            <option>Estágio</option>
+            <option>Emprego</option>
+            <option>Projeto acadêmico</option>
+          </select>
+        </label>
+
+        <label>
+          Modalidade
+          <select
+            value={modalidadeFiltro}
+            onChange={(event) => setModalidadeFiltro(event.target.value)}
+          >
+            <option value="">Todas as modalidades</option>
+            <option>Presencial</option>
+            <option>Remoto</option>
+            <option>Híbrido</option>
+          </select>
+        </label>
+      </div>
+
       {carregando && <p>Carregando vagas...</p>}
       {erro && <p role="alert">{erro}</p>}
       {!carregando && !erro && vagas.length === 0 && (
-        <p>Nenhuma vaga disponível no momento.</p>
+        <p>
+          {tipoFiltro || modalidadeFiltro
+            ? 'Nenhuma vaga encontrada com os filtros selecionados.'
+            : 'Nenhuma vaga disponível no momento.'}
+        </p>
       )}
 
       <div className="grade-vagas">
