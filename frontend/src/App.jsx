@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import PerfilEstudante from './PerfilEstudante.jsx'
+import CandidaturasRecebidas from './CandidaturasRecebidas.jsx'
 import './App.css'
 
 const API_URL = 'http://localhost:3001'
@@ -372,6 +373,15 @@ export default function App() {
             )
           )}
         </section>
+      )}
+
+      {sessao?.usuario.papel === 'divulgador' && (
+        <CandidaturasRecebidas
+          key={sessao.usuario.id}
+          apiUrl={API_URL}
+          token={sessao.token}
+          aoPerderSessao={aoPerderSessao}
+        />
       )}
 
       <h2>Oportunidades disponíveis</h2>

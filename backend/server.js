@@ -48,6 +48,15 @@ db.exec(`
 );
 `)
 
+const colunasVagas = db.prepare('PRAGMA table_info(vagas)').all()
+
+if (!colunasVagas.some((coluna) => coluna.name === 'divulgador_id')) {
+  db.exec(`
+    ALTER TABLE vagas
+    ADD COLUMN divulgador_id INTEGER REFERENCES usuarios(id);
+  `)
+}
+
 const listarVagas = db.prepare(`
   SELECT id, titulo, tipo, modalidade, descricao
   FROM vagas
@@ -57,8 +66,8 @@ const listarVagas = db.prepare(`
 `)
 
 const inserirVaga = db.prepare(`
-  INSERT INTO vagas (titulo, tipo, modalidade, descricao)
-  VALUES (?, ?, ?, ?)
+  INSERT INTO vagas (titulo, tipo, modalidade, descricao, divulgador_id)
+  VALUES (?, ?, ?, ?, ?)
 `)
 
 const inserirUsuario = db.prepare(`
@@ -104,6 +113,26 @@ const listarCandidaturas = db.prepare(`
   WHERE candidaturas.estudante_id = ?
   ORDER BY candidaturas.id DESC
 `)
+
+const listarCandidaturasRecebidas = db.prepare(`
+  SELECT c.id, v.titulo, u.nome AS estudante, c.status
+  FROM candidaturas AS c
+  JOIN vagas AS v ON v.id = c.vaga_id
+  JOIN usuarios AS u ON u.id = c.estudante_id
+  WHERE v.divulgador_id = ?
+  ORDER BY c.id DESC
+`)
+
+const atualizarStatusCandidatura = db.prepare(`
+  UPDATE candidaturas
+  SET status = ?
+  WHERE id = ?
+    AND vaga_id IN (
+      SELECT id FROM vagas WHERE divulgador_id = ?
+    )
+`)
+
+const statusPermitidos = ['Enviada', 'Em análise', 'Aprovada', 'Recusada']
 
 const sessoes = new Map()
 const duracaoSessaoMs = 60 * 60 * 1000
@@ -198,6 +227,7 @@ app.post('/vagas', exigirDivulgador, (req, res) => {
     vaga.tipo,
     vaga.modalidade,
     vaga.descricao,
+    req.usuario.id,
   )
 
   return res.status(201).json({ id: resultado.lastInsertRowid, ...vaga })
@@ -387,6 +417,34 @@ app.post('/vagas/:id/candidaturas', exigirEstudante, (req, res) => {
 
 app.get('/candidaturas', exigirEstudante, (req, res) => {
   return res.json(listarCandidaturas.all(req.usuario.id))
+})
+
+
+app.get('/candidaturas/recebidas', exigirDivulgador, (req, res) => {
+  return res.json(listarCandidaturasRecebidas.all(req.usuario.id))
+})
+
+app.patch('/candidaturas/:id/status', exigirDivulgador, (req, res) => {
+  const id = Number(req.params.id)
+  const { status } = req.body ?? {}
+
+  if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(id)) {
+    return res.status(400).json({ mensagem: 'ID de candidatura inválido.' })
+  }
+
+  if (!statusPermitidos.includes(status)) {
+    return res.status(400).json({ mensagem: 'Selecione um status válido.' })
+  }
+
+  const resultado = atualizarStatusCandidatura.run(status, id, req.usuario.id)
+
+  if (resultado.changes === 0) {
+    return res.status(404).json({
+      mensagem: 'Candidatura não encontrada nas suas vagas.',
+    })
+  }
+
+  return res.json({ id, status })
 })
 
 app.listen(port, () => {
