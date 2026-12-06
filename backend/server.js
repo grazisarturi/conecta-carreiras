@@ -37,6 +37,15 @@ db.exec(`
     competencias TEXT NOT NULL,
     interesses TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS candidaturas (
+  id INTEGER PRIMARY KEY,
+  estudante_id INTEGER NOT NULL REFERENCES usuarios(id),
+  vaga_id INTEGER NOT NULL REFERENCES vagas(id),
+  status TEXT NOT NULL DEFAULT 'Enviada',
+  criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (estudante_id, vaga_id)
+);
 `)
 
 const listarVagas = db.prepare(`
@@ -77,6 +86,23 @@ const salvarPerfil = db.prepare(`
     curso = excluded.curso,
     competencias = excluded.competencias,
     interesses = excluded.interesses
+`)
+
+const buscarVagaPorId = db.prepare('SELECT id FROM vagas WHERE id = ?')
+
+const inserirCandidatura = db.prepare(`
+  INSERT INTO candidaturas (estudante_id, vaga_id)
+  VALUES (?, ?)
+  ON CONFLICT(estudante_id, vaga_id) DO NOTHING
+`)
+
+const listarCandidaturas = db.prepare(`
+  SELECT candidaturas.id, candidaturas.vaga_id, vagas.titulo,
+         candidaturas.status, candidaturas.criada_em
+  FROM candidaturas
+  JOIN vagas ON vagas.id = candidaturas.vaga_id
+  WHERE candidaturas.estudante_id = ?
+  ORDER BY candidaturas.id DESC
 `)
 
 const sessoes = new Map()
@@ -331,6 +357,36 @@ app.put('/perfil', exigirEstudante, (req, res) => {
   )
 
   return res.json(perfil)
+})
+
+app.post('/vagas/:id/candidaturas', exigirEstudante, (req, res) => {
+  const vagaId = Number(req.params.id)
+
+  if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(vagaId)) {
+    return res.status(400).json({ mensagem: 'ID de vaga inválido.' })
+  }
+
+  if (!buscarVagaPorId.get(vagaId)) {
+    return res.status(404).json({ mensagem: 'Vaga não encontrada.' })
+  }
+
+  const resultado = inserirCandidatura.run(req.usuario.id, vagaId)
+
+  if (resultado.changes === 0) {
+    return res.status(409).json({
+      mensagem: 'Você já se candidatou a esta vaga.',
+    })
+  }
+
+  return res.status(201).json({
+    id: resultado.lastInsertRowid,
+    vaga_id: vagaId,
+    status: 'Enviada',
+  })
+})
+
+app.get('/candidaturas', exigirEstudante, (req, res) => {
+  return res.json(listarCandidaturas.all(req.usuario.id))
 })
 
 app.listen(port, () => {

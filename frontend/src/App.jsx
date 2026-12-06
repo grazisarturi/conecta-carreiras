@@ -18,10 +18,19 @@ export default function App() {
   const [modalidadeFiltro, setModalidadeFiltro] = useState('')
   const [versaoVagas, setVersaoVagas] = useState(0)
 
+  const [candidaturas, setCandidaturas] = useState([])
+  const [carregandoCandidaturas, setCarregandoCandidaturas] = useState(true)
+  const [erroCandidaturas, setErroCandidaturas] = useState('')
+  const [enviandoCandidatura, setEnviandoCandidatura] = useState(null)
+  const [mensagemCandidatura, setMensagemCandidatura] = useState('')
+  const [versaoCandidaturas, setVersaoCandidaturas] = useState(0)
+
+  const tokenEstudante =
+    sessao?.usuario.papel === 'estudante' ? sessao.token : null
+    
   const aoPerderSessao = useCallback(() => {
     setSessao(null)
-    setErroLogin('Sua sessão terminou. Entre novamente para acessar seu perfil.')
-  }, [])
+    setErroLogin('Sua sessão terminou. Entre novamente para continuar.')  }, [])
     useEffect(() => {
       const controle = new AbortController()
 
@@ -64,6 +73,52 @@ export default function App() {
       return () => controle.abort()
       }, [tipoFiltro, modalidadeFiltro, versaoVagas])
 
+      useEffect(() => {
+        if (!tokenEstudante) return
+
+        const controle = new AbortController()
+
+        async function carregarCandidaturas() {
+          setCarregandoCandidaturas(true)
+          setErroCandidaturas('')
+
+          try {
+            const resposta = await fetch(`${API_URL}/candidaturas`, {
+              headers: { Authorization: `Bearer ${tokenEstudante}` },
+              signal: controle.signal,
+            })
+
+            if (controle.signal.aborted) return
+
+            if (resposta.status === 401) {
+              aoPerderSessao()
+              return
+            }
+
+            if (!resposta.ok) {
+              throw new Error('Falha ao consultar candidaturas')
+            }
+
+            const dados = await resposta.json()
+
+            if (!controle.signal.aborted) {
+              setCandidaturas(dados)
+            }
+          } catch {
+            if (!controle.signal.aborted) {
+              setErroCandidaturas('Não foi possível carregar suas candidaturas.')
+            }
+          } finally {
+            if (!controle.signal.aborted) {
+              setCarregandoCandidaturas(false)
+            }
+          }
+        }
+
+        carregarCandidaturas()
+        return () => controle.abort()
+      }, [tokenEstudante, aoPerderSessao, versaoCandidaturas])
+
   async function entrar(event) {
     event.preventDefault()
 
@@ -101,6 +156,10 @@ export default function App() {
     setSessao(null)
     setErroLogin('')
     setRetornoCadastro('')
+    setCandidaturas([])
+    setCarregandoCandidaturas(true)
+    setErroCandidaturas('')
+    setMensagemCandidatura('')
   }
 
   async function cadastrarVaga(event) {
@@ -150,6 +209,41 @@ export default function App() {
     }
   }
 
+  async function candidatarSe(vagaId) {
+    if (!tokenEstudante || enviandoCandidatura !== null) return
+
+    setEnviandoCandidatura(vagaId)
+    setMensagemCandidatura('')
+
+    try {
+      const resposta = await fetch(`${API_URL}/vagas/${vagaId}/candidaturas`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenEstudante}` },
+      })
+
+      if (resposta.status === 401) {
+        aoPerderSessao()
+        return
+      }
+
+      const resultado = await resposta.json()
+
+      if (resposta.ok || resposta.status === 409) {
+        setVersaoCandidaturas((atual) => atual + 1)
+      }
+
+      setMensagemCandidatura(
+        resposta.ok
+          ? 'Candidatura enviada com sucesso!'
+          : resultado.mensagem || 'Não foi possível enviar a candidatura.',
+      )
+    } catch {
+      setMensagemCandidatura('Não foi possível enviar a candidatura. Tente novamente.')
+    } finally {
+      setEnviandoCandidatura(null)
+    }
+  }
+
   return (
     <main>
       <h1>ConectaCarreiras</h1>
@@ -171,7 +265,7 @@ export default function App() {
             <p>
               Olá, {sessao.usuario.nome}! Sua conta é de {sessao.usuario.papel}.
             </p>
-            <button type="button" disabled={salvando} onClick={sair}>
+            <button type="button" disabled={salvando || enviandoCandidatura !== null} onClick={sair}>
               Sair
             </button>
           </>
@@ -257,6 +351,29 @@ export default function App() {
         </section>
       )}
 
+      {tokenEstudante && (
+        <section>
+          <h2>Minhas candidaturas</h2>
+
+          {carregandoCandidaturas && <p>Carregando candidaturas...</p>}
+          {erroCandidaturas && <p role="alert">{erroCandidaturas}</p>}
+
+          {!carregandoCandidaturas && !erroCandidaturas && (
+            candidaturas.length === 0 ? (
+              <p>Você ainda não se candidatou a nenhuma vaga.</p>
+            ) : (
+              <ul>
+                {candidaturas.map((candidatura) => (
+                  <li key={candidatura.id}>
+                    {candidatura.titulo} · {candidatura.status}
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+        </section>
+      )}
+
       <h2>Oportunidades disponíveis</h2>
 
       <div className="filtros-vagas">
@@ -297,14 +414,42 @@ export default function App() {
         </p>
       )}
 
+      {tokenEstudante && <p role="status">{mensagemCandidatura}</p>}
+
       <div className="grade-vagas">
-        {vagas.map((vaga) => (
-          <article className="card-vaga" key={vaga.id}>
-            <h3>{vaga.titulo}</h3>
-            <p className="vaga-meta">{vaga.tipo} · {vaga.modalidade}</p>
-            <p>{vaga.descricao}</p>
-          </article>
-        ))}
+        {vagas.map((vaga) => {
+          const jaCandidatado = candidaturas.some(
+            (candidatura) => candidatura.vaga_id === vaga.id,
+          )
+
+          return (
+            <article className="card-vaga" key={vaga.id}>
+              <h3>{vaga.titulo}</h3>
+              <p className="vaga-meta">{vaga.tipo} · {vaga.modalidade}</p>
+              <p>{vaga.descricao}</p>
+
+              {tokenEstudante && (
+                <p>
+                  <button
+                    type="button"
+                    disabled={
+                      jaCandidatado ||
+                      carregandoCandidaturas ||
+                      enviandoCandidatura !== null
+                    }
+                    onClick={() => candidatarSe(vaga.id)}
+                  >
+                    {jaCandidatado
+                      ? 'Já se candidatou'
+                      : enviandoCandidatura === vaga.id
+                        ? 'Enviando...'
+                        : 'Candidatar-se'}
+                  </button>
+                </p>
+              )}
+            </article>
+          )
+        })}
       </div>
     </main>
   )
