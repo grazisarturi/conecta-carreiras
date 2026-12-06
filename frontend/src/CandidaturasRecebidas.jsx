@@ -108,11 +108,14 @@ export default function CandidaturasRecebidas({ apiUrl, token, aoPerderSessao })
             Status da candidatura
             <select
               value={candidatura.status}
-              disabled={salvandoId !== null}
+              disabled={salvandoId !== null || candidatura.status === 'Retirada'}
               onChange={(event) =>
                 mudarStatus(candidatura.id, event.target.value)
               }
             >
+                {candidatura.status === 'Retirada' && (
+                    <option value="Retirada">Retirada</option>
+                    )}
               {statusPermitidos.map((status) => (
                 <option key={status} value={status}>
                   {status}

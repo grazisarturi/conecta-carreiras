@@ -59,10 +59,15 @@ if (!colunasVagas.some((coluna) => coluna.name === 'divulgador_id')) {
   `)
 }
 
+if (!colunasVagas.some((coluna) => coluna.name === 'encerrada_em')) {
+  db.exec('ALTER TABLE vagas ADD COLUMN encerrada_em TEXT')
+}
+
 const listarVagas = db.prepare(`
   SELECT id, titulo, tipo, modalidade, descricao
   FROM vagas
-  WHERE (? IS NULL OR tipo = ?)
+  WHERE encerrada_em IS NULL
+    AND (? IS NULL OR tipo = ?)
     AND (? IS NULL OR modalidade = ?)
   ORDER BY id DESC
 `)
@@ -99,12 +104,46 @@ const salvarPerfil = db.prepare(`
     interesses = excluded.interesses
 `)
 
-const buscarVagaPorId = db.prepare('SELECT id FROM vagas WHERE id = ?')
+const buscarVagaPorId = db.prepare(`
+  SELECT id, encerrada_em FROM vagas WHERE id = ?
+`)
 
 const inserirCandidatura = db.prepare(`
   INSERT INTO candidaturas (estudante_id, vaga_id)
-  VALUES (?, ?)
-  ON CONFLICT(estudante_id, vaga_id) DO NOTHING
+  SELECT ?, id
+  FROM vagas
+  WHERE id = ? AND encerrada_em IS NULL
+  ON CONFLICT(estudante_id, vaga_id) DO UPDATE SET
+    status = 'Enviada',
+    criada_em = CURRENT_TIMESTAMP
+  WHERE candidaturas.status = 'Retirada'
+`)
+
+const listarMinhasVagas = db.prepare(`
+  SELECT id, titulo, tipo, modalidade, encerrada_em
+  FROM vagas
+  WHERE divulgador_id = ?
+  ORDER BY id DESC
+`)
+
+const encerrarMinhaVaga = db.prepare(`
+  UPDATE vagas
+  SET encerrada_em = COALESCE(encerrada_em, CURRENT_TIMESTAMP)
+  WHERE id = ? AND divulgador_id = ?
+`)
+
+const retirarMinhaCandidatura = db.prepare(`
+  UPDATE candidaturas
+  SET status = 'Retirada'
+  WHERE id = ?
+    AND estudante_id = ?
+    AND status IN ('Enviada', 'Em análise')
+`)
+
+const buscarMinhaCandidatura = db.prepare(`
+  SELECT status
+  FROM candidaturas
+  WHERE id = ? AND estudante_id = ?
 `)
 
 const listarCandidaturas = db.prepare(`
@@ -132,6 +171,7 @@ const atualizarStatusCandidatura = db.prepare(`
     AND vaga_id IN (
       SELECT id FROM vagas WHERE divulgador_id = ?
     )
+    AND status <> 'Retirada'
 `)
 
 const statusPermitidos = ['Enviada', 'Em análise', 'Aprovada', 'Recusada']
@@ -398,20 +438,25 @@ app.post('/vagas/:id/candidaturas', exigirEstudante, (req, res) => {
     return res.status(400).json({ mensagem: 'ID de vaga inválido.' })
   }
 
-  if (!buscarVagaPorId.get(vagaId)) {
-    return res.status(404).json({ mensagem: 'Vaga não encontrada.' })
-  }
-
   const resultado = inserirCandidatura.run(req.usuario.id, vagaId)
 
   if (resultado.changes === 0) {
+    const vaga = buscarVagaPorId.get(vagaId)
+
+    if (!vaga) {
+      return res.status(404).json({ mensagem: 'Vaga não encontrada.' })
+    }
+
+    if (vaga.encerrada_em) {
+      return res.status(409).json({ mensagem: 'Esta vaga foi encerrada.' })
+    }
+
     return res.status(409).json({
       mensagem: 'Você já se candidatou a esta vaga.',
     })
   }
 
   return res.status(201).json({
-    id: resultado.lastInsertRowid,
     vaga_id: vagaId,
     status: 'Enviada',
   })
@@ -454,7 +499,9 @@ app.get('/recomendacoes', exigirEstudante, async (req, res) => {
     const perfil = buscarPerfil.get(req.usuario.id)
 
     const vagasJaCandidatadas = new Set(
-      listarCandidaturas.all(req.usuario.id).map((item) => item.vaga_id),
+      listarCandidaturas.all(req.usuario.id)
+        .filter((item) => item.status !== 'Retirada')
+        .map((item) => item.vaga_id),
     )
 
     // O null desativa os filtros de tipo e modalidade dessa consulta.
@@ -468,6 +515,52 @@ app.get('/recomendacoes', exigirEstudante, async (req, res) => {
       mensagem: 'As recomendações estão indisponíveis no momento.',
     })
   }
+})
+
+app.get('/minhas-vagas', exigirDivulgador, (req, res) => {
+  return res.json(listarMinhasVagas.all(req.usuario.id))
+})
+
+app.patch('/vagas/:id/encerrar', exigirDivulgador, (req, res) => {
+  const id = Number(req.params.id)
+
+  if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(id)) {
+    return res.status(400).json({ mensagem: 'ID de vaga inválido.' })
+  }
+
+  const resultado = encerrarMinhaVaga.run(id, req.usuario.id)
+
+  if (resultado.changes === 0) {
+    return res.status(404).json({ mensagem: 'Vaga não encontrada nas suas vagas.' })
+  }
+
+  return res.json({ id, encerrada: true })
+})
+
+app.patch('/candidaturas/:id/retirar', exigirEstudante, (req, res) => {
+  const id = Number(req.params.id)
+
+  if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(id)) {
+    return res.status(400).json({ mensagem: 'ID de candidatura inválido.' })
+  }
+
+  const resultado = retirarMinhaCandidatura.run(id, req.usuario.id)
+
+  if (resultado.changes === 0) {
+    const candidatura = buscarMinhaCandidatura.get(id, req.usuario.id)
+
+    if (!candidatura) {
+      return res.status(404).json({ mensagem: 'Candidatura não encontrada.' })
+    }
+
+    if (candidatura.status !== 'Retirada') {
+      return res.status(409).json({
+        mensagem: 'Só é possível retirar candidaturas enviadas ou em análise.',
+      })
+    }
+  }
+
+  return res.json({ id, status: 'Retirada' })
 })
 
 app.listen(port, () => {

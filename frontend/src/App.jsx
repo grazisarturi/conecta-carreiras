@@ -1,3 +1,4 @@
+import MinhasVagas from './MinhasVagas.jsx'
 import { useCallback, useEffect, useState } from 'react'
 import PerfilEstudante from './PerfilEstudante.jsx'
 import CandidaturasRecebidas from './CandidaturasRecebidas.jsx'
@@ -27,99 +28,103 @@ export default function App() {
   const [mensagemCandidatura, setMensagemCandidatura] = useState('')
   const [versaoCandidaturas, setVersaoCandidaturas] = useState(0)
 
+  const [retirando, setRetirando] = useState(false)
+
   const tokenEstudante =
     sessao?.usuario.papel === 'estudante' ? sessao.token : null
     
   const aoPerderSessao = useCallback(() => {
     setSessao(null)
-    setErroLogin('Sua sessão terminou. Entre novamente para continuar.')  }, [])
-    useEffect(() => {
-      const controle = new AbortController()
+    setErroLogin('Sua sessão terminou. Entre novamente para continuar.')
+  }, [])
 
-      async function carregarVagas() {
-        const parametros = new URLSearchParams()
+  useEffect(() => {
+    const controle = new AbortController()
 
-        if (tipoFiltro) parametros.set('tipo', tipoFiltro)
-        if (modalidadeFiltro) parametros.set('modalidade', modalidadeFiltro)
+    async function carregarVagas() {
+      const parametros = new URLSearchParams()
 
-        setCarregando(true)
-        setErro('')
-        setVagas([])
+      if (tipoFiltro) parametros.set('tipo', tipoFiltro)
+      if (modalidadeFiltro) parametros.set('modalidade', modalidadeFiltro)
 
-        try {
-          const resposta = await fetch(`${API_URL}/vagas?${parametros}`, {
-            signal: controle.signal,
-          })
+      setCarregando(true)
+      setErro('')
+      setVagas([])
 
-          if (!resposta.ok) {
-            throw new Error(`A API retornou ${resposta.status}`)
-          }
+      try {
+        const resposta = await fetch(`${API_URL}/vagas?${parametros}`, {
+          signal: controle.signal,
+        })
 
-          const dados = await resposta.json()
+        if (!resposta.ok) {
+          throw new Error(`A API retornou ${resposta.status}`)
+        }
 
-          if (!controle.signal.aborted) {
-            setVagas(dados)
-          }
-        } catch {
-          if (!controle.signal.aborted) {
-            setErro('Não foi possível carregar as vagas.')
-          }
-        } finally {
-          if (!controle.signal.aborted) {
-            setCarregando(false)
-          }
+        const dados = await resposta.json()
+
+        if (!controle.signal.aborted) {
+          setVagas(dados)
+        }
+      } catch {
+        if (!controle.signal.aborted) {
+          setErro('Não foi possível carregar as vagas.')
+        }
+      } finally {
+        if (!controle.signal.aborted) {
+          setCarregando(false)
         }
       }
+    }
 
-      carregarVagas()
-      return () => controle.abort()
-      }, [tipoFiltro, modalidadeFiltro, versaoVagas])
+    carregarVagas()
+    return () => controle.abort()
+  }, [tipoFiltro, modalidadeFiltro, versaoVagas])
 
-      useEffect(() => {
-        if (!tokenEstudante) return
+  useEffect(() => {
+    if (!tokenEstudante) return
 
-        const controle = new AbortController()
+    const controle = new AbortController()
 
-        async function carregarCandidaturas() {
-          setCarregandoCandidaturas(true)
-          setErroCandidaturas('')
+    async function carregarCandidaturas() {
+      setCarregandoCandidaturas(true)
+      setErroCandidaturas('')
 
-          try {
-            const resposta = await fetch(`${API_URL}/candidaturas`, {
-              headers: { Authorization: `Bearer ${tokenEstudante}` },
-              signal: controle.signal,
-            })
+      try {
+        const resposta = await fetch(`${API_URL}/candidaturas`, {
+          headers: { Authorization: `Bearer ${tokenEstudante}` },
+          signal: controle.signal,
+        })
 
-            if (controle.signal.aborted) return
+        if (controle.signal.aborted) return
 
-            if (resposta.status === 401) {
-              aoPerderSessao()
-              return
-            }
-
-            if (!resposta.ok) {
-              throw new Error('Falha ao consultar candidaturas')
-            }
-
-            const dados = await resposta.json()
-
-            if (!controle.signal.aborted) {
-              setCandidaturas(dados)
-            }
-          } catch {
-            if (!controle.signal.aborted) {
-              setErroCandidaturas('Não foi possível carregar suas candidaturas.')
-            }
-          } finally {
-            if (!controle.signal.aborted) {
-              setCarregandoCandidaturas(false)
-            }
-          }
+        if (resposta.status === 401) {
+          aoPerderSessao()
+          return
         }
 
-        carregarCandidaturas()
-        return () => controle.abort()
-      }, [tokenEstudante, aoPerderSessao, versaoCandidaturas])
+        if (!resposta.ok) {
+          throw new Error('Falha ao consultar candidaturas')
+        }
+
+        const dados = await resposta.json()
+
+        if (!controle.signal.aborted) {
+          setCandidaturas(dados)
+        }
+      } catch {
+        if (!controle.signal.aborted) {
+          setErroCandidaturas('Não foi possível carregar suas candidaturas.')
+        }
+      } finally {
+        if (!controle.signal.aborted) {
+          setCarregandoCandidaturas(false)
+        }
+      }
+    }
+
+    carregarCandidaturas()
+    return () => controle.abort()
+  }, [tokenEstudante, aoPerderSessao, versaoCandidaturas])
 
   async function entrar(event) {
     event.preventDefault()
@@ -212,7 +217,7 @@ export default function App() {
   }
 
   async function candidatarSe(vagaId) {
-    if (!tokenEstudante || enviandoCandidatura !== null) return
+    if (!tokenEstudante || retirando || enviandoCandidatura !== null) return
 
     setEnviandoCandidatura(vagaId)
     setMensagemCandidatura('')
@@ -246,6 +251,44 @@ export default function App() {
     }
   }
 
+  async function retirarCandidatura(candidatura) {
+    if (!tokenEstudante || retirando || enviandoCandidatura !== null) return
+    if (!window.confirm(`Retirar sua candidatura para “${candidatura.titulo}”?`)) return
+
+    setRetirando(true)
+    setMensagemCandidatura('')
+
+    try {
+      const resposta = await fetch(
+        `${API_URL}/candidaturas/${candidatura.id}/retirar`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${tokenEstudante}` },
+        },
+      )
+
+      if (resposta.status === 401) return aoPerderSessao()
+
+      const dados = await resposta.json()
+
+      if (!resposta.ok) {
+        setMensagemCandidatura(dados.mensagem || 'Não foi possível retirar a candidatura.')
+        setVersaoCandidaturas((atual) => atual + 1)
+        return
+      }
+
+      setCandidaturas((atuais) => atuais.map((item) =>
+        item.id === candidatura.id ? { ...item, status: dados.status } : item,
+      ))
+      setMensagemCandidatura('Candidatura retirada com sucesso.')
+      setVersaoCandidaturas((atual) => atual + 1)
+    } catch {
+      setMensagemCandidatura('Não foi possível retirar a candidatura. Tente novamente.')
+    } finally {
+      setRetirando(false)
+    }
+  }
+
   return (
     <main>
       <h1>ConectaCarreiras</h1>
@@ -267,7 +310,7 @@ export default function App() {
             <p>
               Olá, {sessao.usuario.nome}! Sua conta é de {sessao.usuario.papel}.
             </p>
-            <button type="button" disabled={salvando || enviandoCandidatura !== null} onClick={sair}>
+            <button type="button" disabled={salvando || retirando || enviandoCandidatura !== null} onClick={sair}>
               Sair
             </button>
           </>
@@ -356,6 +399,7 @@ export default function App() {
       {tokenEstudante && (
         <section>
           <h2>Minhas candidaturas</h2>
+          <p role="status">{mensagemCandidatura}</p>
 
           {carregandoCandidaturas && <p>Carregando candidaturas...</p>}
           {erroCandidaturas && <p role="alert">{erroCandidaturas}</p>}
@@ -368,12 +412,36 @@ export default function App() {
                 {candidaturas.map((candidatura) => (
                   <li key={candidatura.id}>
                     {candidatura.titulo} · {candidatura.status}
+
+                    {['Enviada', 'Em análise'].includes(candidatura.status) && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          disabled={retirando || enviandoCandidatura !== null}
+                          onClick={() => retirarCandidatura(candidatura)}
+                        >
+                          Retirar candidatura
+                        </button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
             )
           )}
         </section>
+      )}
+
+      {sessao?.usuario.papel === 'divulgador' && (
+        <MinhasVagas
+          key={sessao.token}
+          apiUrl={API_URL}
+          token={sessao.token}
+          aoPerderSessao={aoPerderSessao}
+          versaoVagas={versaoVagas}
+          aoEncerrar={() => setVersaoVagas((atual) => atual + 1)}
+        />
       )}
 
       {sessao?.usuario.papel === 'divulgador' && (
@@ -435,12 +503,11 @@ export default function App() {
         </p>
       )}
 
-      {tokenEstudante && <p role="status">{mensagemCandidatura}</p>}
-
       <div className="grade-vagas">
         {vagas.map((vaga) => {
           const jaCandidatado = candidaturas.some(
-            (candidatura) => candidatura.vaga_id === vaga.id,
+            (candidatura) =>
+              candidatura.vaga_id === vaga.id && candidatura.status !== 'Retirada',
           )
 
           return (
@@ -456,6 +523,7 @@ export default function App() {
                     disabled={
                       jaCandidatado ||
                       carregandoCandidaturas ||
+                      retirando ||
                       enviandoCandidatura !== null
                     }
                     onClick={() => candidatarSe(vaga.id)}
